@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
+import { isSessionUnlocked, setSessionUnlocked } from './config/auth';
 import {
   buildFreshCsvUrl,
   isPlaceholderUrl,
@@ -19,6 +20,7 @@ import {
   isWebsiteNeeded,
   matchesSearch,
 } from './utils/leadHelpers';
+import { AccessGate } from './components/AccessGate';
 import { CategoryTabs } from './components/CategoryTabs';
 import { EmptyState } from './components/EmptyState';
 import { Header } from './components/Header';
@@ -36,6 +38,7 @@ function buildInitialStatuses(): SheetStatus[] {
 }
 
 export default function App() {
+  const [isUnlocked, setIsUnlocked] = useState<boolean>(isSessionUnlocked);
   const [leads, setLeads] = useState<Lead[]>([]);
   const [sheetStatuses, setSheetStatuses] = useState<SheetStatus[]>(
     buildInitialStatuses
@@ -167,11 +170,13 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (!isUnlocked) return;
     void fetchAllSheets(true);
-  }, [fetchAllSheets]);
+  }, [fetchAllSheets, isUnlocked]);
 
   // Auto-sync when returning to the browser tab so new Google Sheet rows appear automatically
   useEffect(() => {
+    if (!isUnlocked) return;
     const SYNC_COOLDOWN_MS = 30_000;
     const handleVisibilityOrFocus = () => {
       if (document.visibilityState !== 'visible') return;
@@ -184,7 +189,25 @@ export default function App() {
       window.removeEventListener('focus', handleVisibilityOrFocus);
       document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
     };
-  }, [fetchAllSheets]);
+  }, [fetchAllSheets, isUnlocked]);
+
+  const handleUnlock = useCallback(() => {
+    setSessionUnlocked(true);
+    setIsUnlocked(true);
+  }, []);
+
+  const handleLock = useCallback(() => {
+    setSessionUnlocked(false);
+    setIsUnlocked(false);
+    setLeads([]);
+    setLastSynced(null);
+    setLastSyncDelta(0);
+    setSheetStatuses(buildInitialStatuses());
+    prevLeadCountRef.current = null;
+    lastSyncTimeRef.current = 0;
+    setSelectedLeadId(null);
+    setShowMobileDetail(false);
+  }, []);
 
   const categoryLeads = useMemo(() => {
     if (activeCategory === 'all') return leads;
@@ -313,6 +336,10 @@ export default function App() {
 
   const activeCategoryHasNoData = categoryLeads.length === 0;
 
+  if (!isUnlocked) {
+    return <AccessGate onUnlock={handleUnlock} />;
+  }
+
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-slate-50 text-slate-900">
       <Header
@@ -321,6 +348,7 @@ export default function App() {
         lastSyncDelta={lastSyncDelta}
         isRefreshing={isRefreshing}
         onRefresh={() => void fetchAllSheets(true)}
+        onLock={handleLock}
       />
 
       <CategoryTabs

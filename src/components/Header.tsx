@@ -1,5 +1,4 @@
-import { Building2, Clock, ExternalLink, RefreshCw } from 'lucide-react';
-import { PUBLISHED_SHEET_HTML_URL } from '../config/sheets';
+import { Building2, Clock, Lock, RefreshCw } from 'lucide-react';
 import type { SheetStatus } from '../types/lead';
 
 interface HeaderProps {
@@ -8,6 +7,7 @@ interface HeaderProps {
   lastSyncDelta: number;
   isRefreshing: boolean;
   onRefresh: () => void;
+  onLock: () => void;
 }
 
 function formatSyncTime(date: Date | null): string {
@@ -25,6 +25,7 @@ export function Header({
   lastSyncDelta,
   isRefreshing,
   onRefresh,
+  onLock,
 }: HeaderProps) {
   const configured = sheetStatuses.filter((s) => s.state !== 'unconfigured');
   const connected = sheetStatuses.filter((s) => s.state === 'connected');
@@ -92,16 +93,6 @@ export function Header({
         </div>
 
         <div className="flex items-center gap-2">
-          <a
-            href={PUBLISHED_SHEET_HTML_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="hidden items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-600 transition hover:border-teal-600 hover:bg-teal-50/50 hover:text-teal-700 sm:inline-flex"
-          >
-            <span>View Sheet</span>
-            <ExternalLink className="h-3.5 w-3.5" />
-          </a>
-
           <button
             type="button"
             onClick={onRefresh}
@@ -110,6 +101,16 @@ export function Header({
           >
             <RefreshCw className={`h-4 w-4 ${isRefreshing ? 'animate-spin' : ''}`} />
             <span>{isRefreshing ? 'Fetching…' : 'Fetch & Refresh'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onLock}
+            title="Lock dashboard"
+            aria-label="Lock dashboard"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 shadow-sm transition hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700"
+          >
+            <Lock className="h-4 w-4" />
           </button>
         </div>
       </div>
