@@ -263,6 +263,111 @@ export function matchesSearch(lead: Lead, query: string): boolean {
     lead.name.toLowerCase().includes(q) ||
     lead.leadName.toLowerCase().includes(q) ||
     lead.address.toLowerCase().includes(q) ||
-    lead.subCategory.toLowerCase().includes(q)
+    lead.subCategory.toLowerCase().includes(q) ||
+    lead.phone.toLowerCase().includes(q)
   );
+}
+
+export type SortKey = 'priority' | 'rating' | 'reviews' | 'name';
+
+export function getPriorityRank(priority: string): number {
+  if (isTier1(priority)) return 1;
+  if (isTier2(priority)) return 2;
+  if (priority.toLowerCase().includes('tier 3') || priority.toLowerCase().includes('later')) {
+    return 3;
+  }
+  return 4;
+}
+
+export function getShortPriorityLabel(priority: string): string {
+  const lower = priority.toLowerCase();
+  if (isTier1(priority)) return 'Tier 1';
+  if (isTier2(priority)) return 'Tier 2';
+  if (lower.includes('tier 3') || lower.includes('later')) return 'Tier 3';
+  return 'Unset';
+}
+
+export function parseNumericValue(raw: string): number {
+  const match = raw.replace(/,/g, '').match(/\d+(\.\d+)?/);
+  return match ? Number(match[0]) : 0;
+}
+
+export function sortLeads(leads: Lead[], sortBy: SortKey): Lead[] {
+  const copy = [...leads];
+  copy.sort((a, b) => {
+    if (sortBy === 'priority') {
+      const rankDiff = getPriorityRank(a.priority) - getPriorityRank(b.priority);
+      if (rankDiff !== 0) return rankDiff;
+      return parseNumericValue(b.reviews) - parseNumericValue(a.reviews);
+    }
+    if (sortBy === 'rating') {
+      const ratingDiff = parseNumericValue(b.rating) - parseNumericValue(a.rating);
+      if (ratingDiff !== 0) return ratingDiff;
+      return parseNumericValue(b.reviews) - parseNumericValue(a.reviews);
+    }
+    if (sortBy === 'reviews') {
+      return parseNumericValue(b.reviews) - parseNumericValue(a.reviews);
+    }
+    return a.name.localeCompare(b.name);
+  });
+  return copy;
+}
+
+export function getCategoryAccentClasses(sourceId: Lead['sourceId']): {
+  avatar: string;
+  chip: string;
+} {
+  switch (sourceId) {
+    case 'dental':
+      return {
+        avatar: 'bg-teal-50 text-teal-700 ring-1 ring-teal-200/80',
+        chip: 'bg-teal-50 text-teal-700 border border-teal-200/80',
+      };
+    case 'cafes':
+      return {
+        avatar: 'bg-amber-50 text-amber-700 ring-1 ring-amber-200/80',
+        chip: 'bg-amber-50 text-amber-800 border border-amber-200/80',
+      };
+    case 'coaching':
+      return {
+        avatar: 'bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200/80',
+        chip: 'bg-indigo-50 text-indigo-700 border border-indigo-200/80',
+      };
+    case 'english':
+      return {
+        avatar: 'bg-sky-50 text-sky-700 ring-1 ring-sky-200/80',
+        chip: 'bg-sky-50 text-sky-700 border border-sky-200/80',
+      };
+  }
+}
+
+export function getLeadInitials(name: string): string {
+  const cleaned = name
+    .replace(/[^a-zA-Z0-9\s]/g, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter((part) => part.length > 0 && !/^(dr|the|of|and)$/i.test(part));
+  if (cleaned.length === 0) return name.slice(0, 2).toUpperCase() || 'SL';
+  if (cleaned.length === 1) return cleaned[0].slice(0, 2).toUpperCase();
+  return (cleaned[0][0] + cleaned[1][0]).toUpperCase();
+}
+
+export function extractShortArea(address: string): string {
+  const trimmed = address.trim();
+  if (!trimmed) return '';
+  const firstSegment = trimmed.split(',')[0].trim();
+  return firstSegment.length > 26 ? `${firstSegment.slice(0, 25)}…` : firstSegment;
+}
+
+export function buildDialablePhone(phone: string): string | null {
+  const match = phone.match(/(?:\+91[\s-]?)?0?\d[\d\s-]{8,13}\d/);
+  if (!match) return null;
+  const digits = match[0].replace(/[^\d+]/g, '');
+  return digits.length >= 10 ? digits : null;
+}
+
+export function extractPrimaryPhone(phone: string): string | null {
+  const match = phone.match(/(?:\+91[\s-]?)?0?\d[\d\s-]{8,13}\d/);
+  if (!match) return null;
+  return match[0].trim();
 }

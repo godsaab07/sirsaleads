@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Loader2 } from 'lucide-react';
 import { isSessionUnlocked, setSessionUnlocked } from './config/auth';
 import {
   buildFreshCsvUrl,
@@ -19,6 +18,8 @@ import {
   isTier1,
   isWebsiteNeeded,
   matchesSearch,
+  sortLeads,
+  type SortKey,
 } from './utils/leadHelpers';
 import { AccessGate } from './components/AccessGate';
 import { CategoryTabs } from './components/CategoryTabs';
@@ -37,6 +38,51 @@ function buildInitialStatuses(): SheetStatus[] {
   }));
 }
 
+function DashboardSkeleton() {
+  return (
+    <div className="h-full lg:grid lg:grid-cols-[340px_1fr] xl:grid-cols-[370px_1fr]">
+      <div className="hidden border-r border-slate-200/80 bg-white p-4 lg:block">
+        <div className="h-9 w-full animate-pulse rounded-lg bg-slate-100" />
+        <div className="mt-3 flex gap-1.5">
+          <div className="h-6 w-16 animate-pulse rounded-full bg-slate-100" />
+          <div className="h-6 w-24 animate-pulse rounded-full bg-slate-100" />
+          <div className="h-6 w-16 animate-pulse rounded-full bg-slate-100" />
+        </div>
+        <div className="mt-5 space-y-3">
+          {Array.from({ length: 7 }).map((_, idx) => (
+            <div key={idx} className="flex items-center gap-3 py-1">
+              <div className="h-9 w-9 shrink-0 animate-pulse rounded-lg bg-slate-100" />
+              <div className="flex-1 space-y-2">
+                <div className="h-3.5 w-3/4 animate-pulse rounded bg-slate-100" />
+                <div className="h-3 w-1/2 animate-pulse rounded bg-slate-100" />
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="h-full bg-[#f6f7f9] p-4 sm:p-6 lg:p-7">
+        <div className="mx-auto max-w-5xl space-y-5">
+          <div className="rounded-2xl border border-slate-200/80 bg-white p-6">
+            <div className="h-5 w-24 animate-pulse rounded bg-slate-100" />
+            <div className="mt-4 h-8 w-2/3 animate-pulse rounded-lg bg-slate-100" />
+            <div className="mt-3 h-4 w-1/2 animate-pulse rounded bg-slate-100" />
+            <div className="mt-5 flex gap-2 border-t border-slate-100 pt-4">
+              <div className="h-6 w-24 animate-pulse rounded-full bg-slate-100" />
+              <div className="h-6 w-28 animate-pulse rounded-full bg-slate-100" />
+              <div className="h-6 w-24 animate-pulse rounded-full bg-slate-100" />
+            </div>
+          </div>
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1.3fr_1fr]">
+            <div className="h-56 animate-pulse rounded-2xl border border-slate-200/80 bg-white" />
+            <div className="h-56 animate-pulse rounded-2xl border border-slate-200/80 bg-white" />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function App() {
   const [isUnlocked, setIsUnlocked] = useState<boolean>(isSessionUnlocked);
   const [leads, setLeads] = useState<Lead[]>([]);
@@ -46,12 +92,15 @@ export default function App() {
   const [lastSynced, setLastSynced] = useState<Date | null>(null);
   const [lastSyncDelta, setLastSyncDelta] = useState(0);
   const [isRefreshing, setIsRefreshing] = useState(false);
+
   const prevLeadCountRef = useRef<number | null>(null);
   const lastSyncTimeRef = useRef<number>(0);
   const isFetchingRef = useRef(false);
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
   const [activeCategory, setActiveCategory] = useState<CategoryFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [sortBy, setSortBy] = useState<SortKey>('priority');
   const [activeFilters, setActiveFilters] = useState<Set<QuickFilterKey>>(
     () => new Set()
   );
@@ -118,7 +167,7 @@ export default function App() {
           const csvText = await response.text();
           if (csvText.trim().startsWith('<!DOCTYPE') || csvText.trim().startsWith('<html')) {
             throw new Error(
-              'Received HTML instead of CSV. Make sure you selected "Comma-separated values (.csv)" when publishing.'
+              'Received HTML instead of CSV. Make sure the sheet is published as CSV.'
             );
           }
           const parsedLeads = parseSheetCsv(csvText, source);
@@ -174,7 +223,6 @@ export default function App() {
     void fetchAllSheets(true);
   }, [fetchAllSheets, isUnlocked]);
 
-  // Auto-sync when returning to the browser tab so new Google Sheet rows appear automatically
   useEffect(() => {
     if (!isUnlocked) return;
     const SYNC_COOLDOWN_MS = 30_000;
@@ -224,16 +272,16 @@ export default function App() {
   );
 
   const filteredLeads = useMemo(() => {
-    return categoryLeads.filter((lead) => {
+    const matched = categoryLeads.filter((lead) => {
       if (!matchesSearch(lead, searchQuery)) return false;
       if (activeFilters.has('tier1') && !isTier1(lead.priority)) return false;
       if (activeFilters.has('websiteNeeded') && !isWebsiteNeeded(lead)) return false;
       if (activeFilters.has('readyToPitch') && !isReadyToPitch(lead)) return false;
       return true;
     });
-  }, [categoryLeads, searchQuery, activeFilters]);
+    return sortLeads(matched, sortBy);
+  }, [categoryLeads, searchQuery, activeFilters, sortBy]);
 
-  // Keep selected lead valid whenever filters or category change
   useEffect(() => {
     if (filteredLeads.length === 0) {
       setSelectedLeadId(null);
@@ -291,18 +339,26 @@ export default function App() {
     }
   }, [filteredLeads, selectedIndex]);
 
-  // Quick keyboard navigation when not typing in search
+  // Keyboard shortcuts: arrow keys to navigate leads, "/" to focus search
   useEffect(() => {
+    if (!isUnlocked) return;
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
-      if (
+      const isTyping =
         target &&
         (target.tagName === 'INPUT' ||
           target.tagName === 'TEXTAREA' ||
-          target.isContentEditable)
-      ) {
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+
+      if (event.key === '/' && !isTyping) {
+        event.preventDefault();
+        searchInputRef.current?.focus();
         return;
       }
+
+      if (isTyping) return;
+
       if (event.key === 'ArrowDown' || event.key === 'ArrowRight') {
         if (selectedIndex >= 0 && selectedIndex < filteredLeads.length - 1) {
           event.preventDefault();
@@ -317,7 +373,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [filteredLeads.length, handleNext, handlePrev, selectedIndex]);
+  }, [filteredLeads.length, handleNext, handlePrev, isUnlocked, selectedIndex]);
 
   const footerStats = useMemo(
     () => ({
@@ -341,7 +397,7 @@ export default function App() {
   }
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-slate-50 text-slate-900">
+    <div className="flex h-screen flex-col overflow-hidden bg-[#f6f7f9] text-slate-900">
       <Header
         sheetStatuses={sheetStatuses}
         lastSynced={lastSynced}
@@ -356,22 +412,21 @@ export default function App() {
         onSelectCategory={handleSelectCategory}
         totalCount={leads.length}
         sheetStatuses={sheetStatuses}
+        stats={footerStats}
       />
 
       <main className="min-h-0 flex-1 overflow-hidden">
         {isLoadingInitial ? (
-          <div className="flex h-full flex-col items-center justify-center gap-3 bg-slate-50 text-slate-600">
-            <Loader2 className="h-7 w-7 animate-spin text-teal-700" />
-            <p className="text-sm font-medium">Loading live Google Sheets data…</p>
-          </div>
+          <DashboardSkeleton />
         ) : activeCategoryHasNoData ? (
           <EmptyState
             activeCategory={activeCategory}
             sheetStatuses={sheetStatuses}
+            onRetry={() => void fetchAllSheets(true)}
           />
         ) : (
-          <div className="h-full lg:grid lg:grid-cols-[minmax(300px,30%)_1fr]">
-            {/* Left Sidebar: Directory List */}
+          <div className="h-full lg:grid lg:grid-cols-[340px_1fr] xl:grid-cols-[370px_1fr]">
+            {/* Left Directory Sidebar */}
             <div
               className={`h-full min-h-0 ${
                 showMobileDetail ? 'hidden lg:block' : 'block'
@@ -383,15 +438,18 @@ export default function App() {
                 onSelectLead={handleSelectLead}
                 searchQuery={searchQuery}
                 onSearchChange={setSearchQuery}
+                searchInputRef={searchInputRef}
                 activeFilters={activeFilters}
                 onToggleFilter={handleToggleFilter}
                 onClearFilters={handleClearFilters}
                 filterCounts={filterCounts}
+                sortBy={sortBy}
+                onSortChange={setSortBy}
                 totalInCategory={categoryLeads.length}
               />
             </div>
 
-            {/* Right Main Panel: Single-Lead Spotlight View */}
+            {/* Right Spotlight Detail Panel */}
             <div
               className={`h-full min-h-0 ${
                 showMobileDetail ? 'block' : 'hidden lg:block'
@@ -405,17 +463,23 @@ export default function App() {
                   onPrev={handlePrev}
                   onNext={handleNext}
                   onBackToList={() => setShowMobileDetail(false)}
-                  showCategoryBadge={activeCategory === 'all'}
                 />
               ) : (
                 <div className="flex h-full items-center justify-center p-6 text-center">
-                  <div className="max-w-sm rounded-xl border border-dashed border-slate-300 bg-white p-6">
+                  <div className="max-w-sm rounded-2xl border border-dashed border-slate-300 bg-white p-6">
                     <p className="text-sm font-semibold text-slate-800">
-                      No lead matches your current filters
+                      No leads match these filters
                     </p>
                     <p className="mt-1 text-xs text-slate-500">
-                      Clear your search query or toggle off a quick filter to view lead details.
+                      Clear your search query or toggle off a filter chip to see leads again.
                     </p>
+                    <button
+                      type="button"
+                      onClick={handleClearFilters}
+                      className="mt-4 rounded-lg bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-slate-800"
+                    >
+                      Reset filters
+                    </button>
                   </div>
                 </div>
               )}
