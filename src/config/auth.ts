@@ -3,7 +3,7 @@
 // provides lightweight UI privacy (not server-enforced security). The stored
 // value is the SHA-256 digest of the access key rather than plaintext.
 const ACCESS_KEY_SHA256 =
-  'ead50d5333beeb9ddf7d06b5fcafaa5c2426d27b9aac3a895433ac6138fcbce3';
+  '520882626bcb7f3b3390eb5b1970428f8cde4e7794bc78f632451c7c9c7ec277';
 
 const SESSION_STORAGE_KEY = 'sirsa_lead_viewer_unlocked';
 
